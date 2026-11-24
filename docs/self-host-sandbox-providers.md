@@ -120,7 +120,7 @@ RAKAZO_COMPUTER_IMAGE=rakazo-computer-chrome
 RAKAZO_COMPUTER_IMAGE_TAG=latest
 ```
 
-For law or other workflows that need LibreOffice Writer and `python3-docx` on the computer (beyond
+For workflows that need LibreOffice Writer and `python3-docx` on the computer (beyond
 pandoc, which is already in the default image), build with `OFFICE_TOOLS=1`:
 
 ```bash

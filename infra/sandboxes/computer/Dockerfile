@@ -1,7 +1,7 @@
 # The bot browser: chromium by default, or BROWSER=chrome (Google Chrome, amd64
 # only) or BROWSER=brave (installed below).
 ARG BROWSER=chromium
-# Optional office tools for law/docx workflows: OFFICE_TOOLS=1 installs
+# Optional office tools for document workflows: OFFICE_TOOLS=1 installs
 # libreoffice-writer and python3-docx (off by default to keep the image lean).
 ARG OFFICE_TOOLS=0
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS capture-builder

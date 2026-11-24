@@ -30,7 +30,6 @@
     "@rakazo/core": "workspace:*",
     "@rakazo/db": "workspace:*",
     "@rakazo/edition-default": "workspace:*",
-    "@rakazo/edition-law": "workspace:*",
     "@rakazo/edition-sdk": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "@rakazo/memory": "workspace:*",

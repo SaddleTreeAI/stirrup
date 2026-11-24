@@ -19,7 +19,6 @@ COPY --chmod=755 apps/web/package.json apps/web/
 COPY --chmod=755 apps/worker/package.json apps/worker/
 COPY --chmod=755 apps/www/package.json apps/www/
 COPY --chmod=755 editions/default/package.json editions/default/
-COPY --chmod=755 editions/law/package.json editions/law/
 COPY --chmod=755 editions/sdk/package.json editions/sdk/
 COPY --chmod=755 packages/adapter-kit/package.json packages/adapter-kit/
 COPY --chmod=755 packages/adapters/package.json packages/adapters/

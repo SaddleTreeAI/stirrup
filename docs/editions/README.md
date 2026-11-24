@@ -2,25 +2,6 @@
 
 An edition is an optional product skin layered on the shared Stirrup core: web UI slots, server hooks, Prisma models, and migrations that live under `editions/<id>/`, selected by `STIRRUP_EDITION` (default `default`). With the variable unset, blank, or set to `default`, behavior matches core Stirrup.
 
-## Run (law)
-
-```bash
-pnpm install
-STIRRUP_EDITION=law pnpm --filter @rakazo/db generate
-pnpm db:migrate
-LAW_LOGIN_FILE=/tmp/law-login.txt pnpm --filter @rakazo/edition-law seed
-pnpm dev:law
-```
-
-- **`pnpm dev:law`** — `cross-env STIRRUP_EDITION=law node scripts/dev.mjs`. Forwards the edition into child env, runs `prepare-db`, generates the client when needed, then migrates before starting api/worker/web.
-- **`pnpm build:law`** — `cross-env STIRRUP_EDITION=law turbo build`.
-- **Seed login** — `LAW_LOGIN_FILE` must resolve **outside** the repository. The seed writes `email=` / `password=` there (mode 600) and never prints the password.
-- **Mock vs real key** — leave `LAW_OPENROUTER_API_KEY` unset for the slow streaming mock (`law-mock`). Set it to a real OpenRouter key to call the pinned chat model. Optional `LAW_MOCK_LATENCY_MS` (30000–60000) overrides mock delay. Those law env vars are read by the api/worker process (from the shell or `.env` via `loadRootEnv`); they are **not** passed through Compose.
-
-Build a law image with `docker build -f infra/compose/Dockerfile --build-arg STIRRUP_EDITION=law -t stirrup-law .`, or set `STIRRUP_EDITION=law` in `.env` and run `docker compose -f infra/compose/docker-compose.yml up --build` (Compose passes the same value to build args, migrate, api, and worker). One image is one edition; empty or unset is the default edition. Published GHCR images stay default. The seed cannot run inside the image (it needs `tsx`), so seed from a checkout against the same database with `LAW_LOGIN_FILE` outside the repo. `LAW_*` variables are not passed by Compose — run the law demo with `pnpm dev:law`.
-
-Demo smoke checklist: [`00-README.md`](./00-README.md). Law ↔ law-demo file map: [`law-parity.md`](./law-parity.md).
-
 ## Selection
 
 - **Web (build time).** Vite resolves `@edition/web` to `editions/<id>/src/web.ts`. Editors and `tsc` always see the default edition via `apps/web/tsconfig.json`. Core web code imports only through `apps/web/src/edition.ts`. An empty build arg / env must resolve to `default`.

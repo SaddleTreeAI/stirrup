@@ -31,7 +31,7 @@ const CLIENT_CODE = [
   "packages/ui-web",
 ];
 // Edition packages sit beside packages/*; they may depend on packages but never on apps or infra.
-const EDITION_PACKAGES = ["editions/default", "editions/law", "editions/sdk"];
+const EDITION_PACKAGES = ["editions/default", "editions/sdk"];
 const TESTKIT = "packages/testkit";
 // The testkit is the integration harness: its tests drive the whole API and the sandbox
 // supervisor, by name and through their exports maps. Tests that need an app live there.
@@ -326,8 +326,6 @@ function findViolations(sources, workspaces) {
       }
     }
     for (const name of declared) {
-      // law deps are pre-declared for later tasks
-      if (workspace.dir === "editions/law") continue;
       if (!used.any.has(dirOf(name))) violations.push({ rule: "unused", file, specifier: name });
     }
   }
