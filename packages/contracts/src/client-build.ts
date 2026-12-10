@@ -18,8 +18,7 @@ export type MinimumClientBuilds = Partial<Record<ClientKind, string>>;
 
 export const IOS_APP_STORE_URL =
   "https://github.com/SaddleTreeAI/stirrup/blob/main/docs/fork-mobile-distribution.md";
-export const ANDROID_APK_URL =
-  "https://github.com/SaddleTreeAI/stirrup/releases/download/android/rakazo.apk";
+export const ANDROID_APK_URL = "https://downloads.saddletree.ai/#stirrup";
 export const ANDROID_APP_STORE_URL =
   "https://github.com/SaddleTreeAI/stirrup/blob/main/docs/mobile-app.md";
 

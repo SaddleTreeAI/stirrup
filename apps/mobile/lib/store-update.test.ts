@@ -1,39 +1,54 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { fetchStoreVersion, isNewerVersion } from "./store-update";
 
-vi.mock("expo-application", () => ({}));
-vi.mock("react-native", () => ({ Linking: { openURL: vi.fn() }, Platform: { OS: "ios" } }));
-vi.mock("./query", () => ({ queryClient: {} }));
+const { alert, openURL } = vi.hoisted(() => ({ alert: vi.fn(), openURL: vi.fn() }));
+vi.mock("expo-application", () => ({
+  applicationId: "com.rakazo.personal.fork",
+  nativeBuildVersion: "14",
+}));
+vi.mock("react-native", () => ({
+  Alert: { alert },
+  Linking: { openURL },
+  Platform: { OS: "android" },
+}));
 
-afterEach(() => vi.unstubAllGlobals());
+import { checkNativeUpdate, newerApk } from "./store-update";
 
-it("compares dotted versions numerically", () => {
-  expect(isNewerVersion("1.0.12", "1.0.11")).toBe(true);
-  expect(isNewerVersion("1.0.10", "1.0.9")).toBe(true);
-  expect(isNewerVersion("1.1", "1.0.12")).toBe(true);
-  expect(isNewerVersion("1.0.12", "1.0.12")).toBe(false);
-  expect(isNewerVersion("1.0", "1.0.0")).toBe(false);
-  expect(isNewerVersion("1.0.11", "1.0.12")).toBe(false);
-  expect(isNewerVersion("", "1.0.0")).toBe(false);
-  expect(isNewerVersion("1.0.12-beta", "1.0.0")).toBe(false);
+const release = {
+  package: "com.rakazo.personal.fork",
+  versionCode: 15,
+  apk: "https://downloads.saddletree.ai/releases/stirrup/update.apk",
+};
+
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
-
-it("reads the store version for the bundle", async () => {
-  const fetch = vi.fn(async (_url: string) => Response.json({ results: [{ version: "1.0.12" }] }));
+it("compares native builds and refuses a different application or host", () => {
+  expect(newerApk(release, 14)?.url).toBe(release.apk);
+  expect(newerApk(release, 15)).toBeNull();
+  expect(newerApk(release, 16)).toBeNull();
+  expect(() => newerApk({ ...release, package: "example.app" }, 14)).toThrow();
+  expect(() => newerApk({ ...release, apk: "https://example.com/app.apk" }, 14)).toThrow();
+});
+it("coalesces startup and manual checks and opens the verified release on request", async () => {
+  const fetch = vi.fn(async () => Response.json(release));
   vi.stubGlobal("fetch", fetch);
-  await expect(fetchStoreVersion("com.example.app")).resolves.toBe("1.0.12");
-  expect(String(fetch.mock.calls[0]?.[0])).toContain("bundleId=com.example.app");
+  await Promise.all([checkNativeUpdate(false), checkNativeUpdate()]);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(alert).toHaveBeenCalledOnce();
+  openURL.mockResolvedValue(true);
+  alert.mock.calls[0]?.[2][1].onPress();
+  expect(openURL).toHaveBeenCalledWith(release.apk);
+  await checkNativeUpdate(false);
+  expect(alert).toHaveBeenCalledOnce();
 });
-
-it("returns null when the store does not list the app", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ results: [] })),
-  );
-  await expect(fetchStoreVersion("com.example.app")).resolves.toBeNull();
+it("reports an unreachable release only on a manual check", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response("", { status: 503 })),
   );
-  await expect(fetchStoreVersion("com.example.app")).resolves.toBeNull();
+  await checkNativeUpdate(false);
+  expect(alert).not.toHaveBeenCalled();
+  await checkNativeUpdate();
+  expect(alert).toHaveBeenCalledWith("Could not check for updates. Try again.");
 });

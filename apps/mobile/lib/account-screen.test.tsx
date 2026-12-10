@@ -41,7 +41,8 @@ type Pressed = {
   disabled?: boolean;
   onPress?: () => void;
 };
-const { element, account } = vi.hoisted(() => ({
+const { element, account, platform } = vi.hoisted(() => ({
+  platform: { OS: "ios", Version: 27 },
   element:
     (tag: string) =>
     ({ children, accessibilityLabel, accessibilityRole, disabled, onPress }: Pressed) =>
@@ -88,7 +89,7 @@ vi.mock("react-native", () => ({
   KeyboardAvoidingView: element("div"),
   Modal: ({ children, visible = true }: { children?: ReactNode; visible?: boolean }) =>
     visible ? createElement("section", null, children) : null,
-  Platform: { OS: "ios", Version: 27 },
+  Platform: platform,
   Pressable: element("button"),
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
@@ -300,10 +301,9 @@ vi.mock("./app-version", () => ({
   formatUpdateLabel: () => "",
   getAppVersionInfo: () => ({ version: "1.0.0", build: "1" }),
 }));
-const storeUpdate = vi.hoisted(() => ({ available: false, open: vi.fn() }));
+const storeUpdate = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("./store-update", () => ({
-  openStoreListing: storeUpdate.open,
-  useStoreUpdateAvailable: () => storeUpdate.available,
+  checkNativeUpdate: storeUpdate.open,
 }));
 vi.mock("./appearance", () => ({
   getCachedAppearancePreference: () => "system",
@@ -423,7 +423,6 @@ beforeEach(() => {
   account.plans = [];
   account.billing = {};
   haptics.enabled = true;
-  storeUpdate.available = false;
   haptics.listeners.clear();
   haptics.save.mockReset().mockResolvedValue(undefined);
   haptics.load.mockReset().mockResolvedValue(undefined);
@@ -585,15 +584,18 @@ it("navigates to sign-in while a silent server still owes the sign-out delivery"
   }
 });
 
-it("offers a store update beside the version only when one is available", async () => {
-  const view = await renderAccount();
-  expect(view.button("Update")).toBeUndefined();
-  act(() => root?.unmount());
-
-  storeUpdate.available = true;
-  const updatable = await renderAccount();
-  await updatable.press("Update");
-  expect(storeUpdate.open).toHaveBeenCalled();
+it.each([
+  ["android", "Check for updates"],
+  ["ios", "Open TestFlight"],
+])("offers the native update action on %s", async (os, label) => {
+  platform.OS = os;
+  try {
+    const view = await renderAccount();
+    await view.press(label);
+    expect(storeUpdate.open).toHaveBeenCalled();
+  } finally {
+    platform.OS = "ios";
+  }
 });
 
 it("shows a device haptics switch that follows and saves the local preference", async () => {

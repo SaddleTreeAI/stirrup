@@ -2,6 +2,14 @@ name: release-android-fork
 
 # Builds an explicitly configured fork APK; never submits to an application store.
 on:
+  workflow_call:
+    secrets:
+      MOBILE_DISTRIBUTION_CONFIG:
+        required: true
+      MOBILE_DISTRIBUTION_TOKEN:
+        required: true
+      MOBILE_ANDROID_PACKAGE:
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -14,7 +22,10 @@ concurrency:
 jobs:
   android:
     name: Build fork Android APK
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'release' && github.event.action == 'published' &&
+       !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/downloads-v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:

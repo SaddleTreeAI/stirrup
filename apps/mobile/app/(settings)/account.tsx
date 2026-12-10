@@ -7,7 +7,7 @@ import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppMark } from "../../components/app-mark";
 import { ApprovalModeRow, ApprovalRulesRow } from "../../components/approval-settings-rows";
@@ -30,7 +30,7 @@ import { createSettingsPageStyles } from "../../lib/settings-page-styles";
 import { isSettingsLink, openFromSettingsSheet } from "../../lib/settings-sheet";
 import { ACCOUNT_SETTINGS } from "../../lib/settings-target";
 import { useSideInsets } from "../../lib/side-insets";
-import { openStoreListing, useStoreUpdateAvailable } from "../../lib/store-update";
+import { checkNativeUpdate } from "../../lib/store-update";
 import { confirmUnsentSendLoss } from "../../lib/unsent-send-warning";
 import { errorText } from "../../lib/user-error";
 
@@ -62,7 +62,6 @@ export default function Account() {
   const versionInfo = getAppVersionInfo();
   const updateLabel = formatUpdateLabel(versionInfo.update);
   const versionAccessibility = [versionInfo.nativeLabel, updateLabel].filter(Boolean).join(". ");
-  const storeUpdateAvailable = useStoreUpdateAvailable();
   const approvals = useApprovalSettings(ACCOUNT_SETTINGS);
   const spending = useSpendingStatus();
   const organizations = useOrganizations().data;
@@ -444,10 +443,10 @@ export default function Account() {
               {updateLabel ? <Text style={styles.versionLine}>{updateLabel}</Text> : null}
             </View>
           ) : null}
-          {storeUpdateAvailable ? (
+          {Platform.OS === "android" || Platform.OS === "ios" ? (
             <NativeActionButton
-              label={t`Update`}
-              onPress={openStoreListing}
+              label={Platform.OS === "ios" ? t`Open TestFlight` : t`Check for updates`}
+              onPress={() => void checkNativeUpdate()}
               prominence="secondary"
               size="compact"
               style={styles.updateButton}

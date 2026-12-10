@@ -95,7 +95,7 @@ export async function updateAppStoreName({
   return { changed, current };
 }
 
-async function main() {
+export function appStoreCredentials() {
   const config = JSON.parse(process.env.MOBILE_DISTRIBUTION_CONFIG ?? "{}");
   const issuer = process.env.APPLE_API_ISSUER;
   const kid = process.env.APPLE_API_KEY_ID;
@@ -112,10 +112,13 @@ async function main() {
     key,
     dsaEncoding: "ieee-p1363",
   }).toString("base64url");
+  return { appId: config.appStoreConnectAppId as string, token: `${payload}.${signature}` };
+}
+
+async function main() {
   const result = await updateAppStoreName({
-    appId: config.appStoreConnectAppId,
+    ...appStoreCredentials(),
     name: "Stirrup by SaddleTree",
-    token: `${payload}.${signature}`,
   });
   console.log(
     `App Store name: ${result.changed} localization(s) updated; ${result.current} already current.`,

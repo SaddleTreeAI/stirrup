@@ -1,0 +1,134 @@
+name: Publish Stirrup downloads
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stirrup-download-releases
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'SaddleTreeAI/stirrup' && !github.event.release.prerelease &&
+      startsWith(github.ref, 'refs/tags/downloads-v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Verify release version and source
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^downloads-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$TAG" = "downloads-v$(node -p "require('./apps/desktop/package.json').version")"
+          source=$(git ls-remote origin refs/heads/downloads/stable | cut -f1)
+          test "$source" = "$(git rev-parse HEAD)"
+          test "$source" = "$GITHUB_SHA"
+
+  android:
+    needs: verify
+    uses: ./.github/workflows/release-android-fork.yml
+    secrets:
+      MOBILE_DISTRIBUTION_TOKEN: ${{ secrets.MOBILE_DISTRIBUTION_TOKEN }}
+      MOBILE_DISTRIBUTION_CONFIG: ${{ secrets.MOBILE_DISTRIBUTION_CONFIG }}
+      MOBILE_ANDROID_PACKAGE: ${{ secrets.MOBILE_ANDROID_PACKAGE }}
+
+  testflight:
+    needs: verify
+    uses: ./.github/workflows/release-mobile-fork.yml
+    secrets:
+      MOBILE_DISTRIBUTION_TOKEN: ${{ secrets.MOBILE_DISTRIBUTION_TOKEN }}
+      MOBILE_DISTRIBUTION_CONFIG: ${{ secrets.MOBILE_DISTRIBUTION_CONFIG }}
+      MOBILE_APPLE_TEAM_ID: ${{ secrets.MOBILE_APPLE_TEAM_ID }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+
+  android-upgrade:
+    needs: android
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: stirrup-android-apk
+      - name: Fetch and verify the currently distributed APK
+        run: |
+          set -euo pipefail
+          curl -fsS https://downloads.saddletree.ai/zapstore/stirrup/latest.json -o previous.json
+          url=$(jq -er '.apk | select(startswith("https://downloads.saddletree.ai/"))' previous.json)
+          curl -fsS "$url" -o previous.apk
+          printf '%s  previous.apk\n' "$(jq -er .sha256 previous.json)" | sha256sum -c
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+          old=$("$aapt" dump badging previous.apk | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")
+          new=$("$aapt" dump badging Stirrup.apk | sed -n "s/^package: name='com.rakazo.personal.fork' versionCode='\([0-9]*\)'.*/\1/p")
+          test "$new" -gt "$old"
+          version=$("$aapt" dump badging Stirrup.apk | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "APK_NAME=Stirrup-$version-android.$new.apk" >> "$GITHUB_ENV"
+          sudo chmod a+rw /dev/kvm
+      - name: Install the new version over the previous APK
+        uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install previous.apk
+            adb install -r Stirrup.apk
+            adb shell pm path com.rakazo.personal.fork
+      - name: Attach verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mv Stirrup.apk "$APK_NAME"
+          gh release upload "$TAG" "$APK_NAME" --repo "$GITHUB_REPOSITORY"
+
+  flatpak:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://fixture:fixture@localhost:5432/fixture
+      - name: Build desktop application
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+          RAKAZO_DESKTOP_RELEASE: "1"
+        run: |
+          pnpm --filter @rakazo/web build
+          pnpm --filter @rakazo/desktop build
+          pnpm --filter @rakazo/desktop exec electron-builder --linux dir --x64 --publish never
+      - name: Package x86-64 Flatpak
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub org.electronjs.Electron2.BaseApp//25.08
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          bash scripts/release/build-flatpak.sh apps/desktop/out/linux-unpacked apps/web/public/icon-512.png "$version" "Stirrup-$version-x86_64.flatpak"
+      - name: Attach Flatpak for the Downloads signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" Stirrup-*-x86_64.flatpak

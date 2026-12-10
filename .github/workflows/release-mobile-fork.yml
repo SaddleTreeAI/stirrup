@@ -2,6 +2,20 @@ name: release-mobile-fork
 
 # An optional fork-owned build, uploaded to TestFlight without submitting public App Review.
 on:
+  workflow_call:
+    secrets:
+      MOBILE_DISTRIBUTION_CONFIG:
+        required: true
+      MOBILE_DISTRIBUTION_TOKEN:
+        required: true
+      MOBILE_APPLE_TEAM_ID:
+        required: true
+      APPLE_API_ISSUER:
+        required: true
+      APPLE_API_KEY_ID:
+        required: true
+      APPLE_API_KEY_P8:
+        required: true
   workflow_dispatch:
     inputs:
       metadata_only:
@@ -20,7 +34,10 @@ concurrency:
 jobs:
   ios:
     name: Build fork iOS for TestFlight
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'release' && github.event.action == 'published' &&
+       !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/downloads-v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -34,12 +51,13 @@ jobs:
       - name: Require fork release credentials
         env:
           EXPO_TOKEN: ${{ secrets.MOBILE_DISTRIBUTION_TOKEN }}
-          MOBILE_RELEASE_API_URL: https://stirrup.saddletree.ai
+          MOBILE_RELEASE_API_URL: ${{ vars.MOBILE_RELEASE_API_URL }}
           MOBILE_DISTRIBUTION_CONFIG: ${{ secrets.MOBILE_DISTRIBUTION_CONFIG }}
         run: |
           test -n "$EXPO_TOKEN" || { echo 'Set MOBILE_DISTRIBUTION_TOKEN before releasing.' >&2; exit 1; }
           node apps/mobile/scripts/distribution.ts
       - name: Update the existing App Store name
+        if: github.event_name == 'workflow_dispatch'
         env:
           MOBILE_DISTRIBUTION_CONFIG: ${{ secrets.MOBILE_DISTRIBUTION_CONFIG }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -95,3 +113,12 @@ jobs:
             echo 'Mobile upload failed. Review the submission service dashboard.' >&2
             exit 1
           fi
+      - name: Verify TestFlight processing
+        if: github.event_name == 'release'
+        working-directory: apps/mobile
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          MOBILE_DISTRIBUTION_CONFIG: ${{ secrets.MOBILE_DISTRIBUTION_CONFIG }}
+        run: node scripts/verify-testflight.ts "$RUNNER_TEMP/fork-build.json"

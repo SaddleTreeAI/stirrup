@@ -175,7 +175,13 @@ async function main() {
   const appFile = path.join(root, "app.json");
   const easFile = path.join(root, "eas.json");
   const [app, eas] = await Promise.all([readFile(appFile, "utf8"), readFile(easFile, "utf8")]);
-  const configured = configureDistribution(JSON.parse(app), JSON.parse(eas), config);
+  const original = JSON.parse(app) as AppDocument;
+  if (process.env.GITHUB_EVENT_NAME === "release") {
+    if (!original.expo.version || !/^\d+\.\d+\.\d+$/.test(original.expo.version))
+      throw new Error("Invalid mobile release version.");
+    config.version = original.expo.version;
+  }
+  const configured = configureDistribution(original, JSON.parse(eas), config);
   // Mask individual fields too: a secret containing JSON does not mask its fields in CLI output.
   if (process.env.GITHUB_ACTIONS === "true")
     for (const value of Object.values(config))

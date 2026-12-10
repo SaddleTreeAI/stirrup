@@ -1,15 +1,10 @@
 import { t } from "@lingui/core/macro";
-import {
-  ANDROID_APK_URL,
-  buildIdAt,
-  CLIENT_BUILD_HEADER,
-  formatClientBuild,
-  IOS_APP_STORE_URL,
-} from "@rakazo/contracts";
+import { buildIdAt, CLIENT_BUILD_HEADER, formatClientBuild } from "@rakazo/contracts";
 import * as Updates from "expo-updates";
 import type { AppStateStatus } from "react-native";
-import { Alert, AppState, Linking, Platform } from "react-native";
+import { Alert, AppState } from "react-native";
 import { configureClientBuild } from "./api";
+import { checkNativeUpdate, openNativeUpdate } from "./store-update";
 
 /** Foreground returns closer together than this reuse the last update check. */
 export const FOREGROUND_UPDATE_CHECK_MS = 15 * 60_000;
@@ -52,9 +47,11 @@ export async function applyRequiredUpdate(): Promise<void> {
   } catch {
     // An unreachable update server falls through to the store.
   }
-  await Linking.openURL(Platform.OS === "ios" ? IOS_APP_STORE_URL : ANDROID_APK_URL).catch(
-    () => undefined,
-  );
+  try {
+    await openNativeUpdate();
+  } catch {
+    Alert.alert(t`Could not open the update.`);
+  }
 }
 
 let prompting = false;
@@ -90,7 +87,7 @@ export function installClientUpdates(): void {
  * download what it finds so the next launch runs it; nothing reloads under the user.
  */
 export function watchForegroundUpdates(now: () => number = Date.now): () => void {
-  if (!Updates.isEnabled) return () => {};
+  void checkNativeUpdate(false);
   let lastCheck = now();
   let wasBackground = false;
   const subscription = AppState.addEventListener("change", (state: AppStateStatus) => {
@@ -99,6 +96,7 @@ export function watchForegroundUpdates(now: () => number = Date.now): () => void
     wasBackground = false;
     if (now() - lastCheck < FOREGROUND_UPDATE_CHECK_MS) return;
     lastCheck = now();
+    void checkNativeUpdate(false);
     void downloadUpdate().catch(() => undefined);
   });
   return () => subscription.remove();
