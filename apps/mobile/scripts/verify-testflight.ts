@@ -12,20 +12,33 @@ for (let attempt = 0; attempt < 60; attempt++) {
     "filter[version]": buildNumber,
     "filter[preReleaseVersion.version]": build.appVersion,
     "filter[preReleaseVersion.platform]": "IOS",
-    "fields[builds]": "version,processingState,expired",
+    include: "buildBetaDetail",
+    "fields[buildBetaDetails]": "internalBuildState,externalBuildState",
+    "fields[builds]": "version,processingState,expired,buildBetaDetail",
   });
   const response = await fetch(`https://api.appstoreconnect.apple.com/v1/builds?${query}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(30000),
   });
   if (response.ok) {
-    const { data } = await response.json();
+    const { data, included } = await response.json();
     const match = data.find(
       (item: { attributes: { version: string } }) => item.attributes.version === buildNumber,
     );
     if (match?.attributes.processingState === "VALID" && !match.attributes.expired) {
-      console.log(`TestFlight processed ${build.appVersion} build ${buildNumber}`);
-      process.exit(0);
+      const detailId = match.relationships?.buildBetaDetail?.data?.id;
+      const detail = included?.find(
+        (row: { type: string; id: string }) =>
+          row.type === "buildBetaDetails" && row.id === detailId,
+      )?.attributes;
+      if (detail) {
+        const { internalBuildState, externalBuildState } = detail;
+        console.log(
+          `TestFlight build ${buildNumber}: internal ${internalBuildState}, external ${externalBuildState}`,
+        );
+        if (internalBuildState === "IN_BETA_TESTING" || externalBuildState === "IN_BETA_TESTING")
+          process.exit(0);
+      }
     }
     if (
       match?.attributes.expired ||
@@ -37,4 +50,4 @@ for (let attempt = 0; attempt < 60; attempt++) {
   }
   await delay(30000);
 }
-throw new Error("Apple has not confirmed processing of the submitted build");
+throw new Error("TestFlight has not confirmed that the submitted build is available to testers");

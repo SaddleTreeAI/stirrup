@@ -99,6 +99,8 @@ jobs:
             adb install previous.apk
             adb install -r Stirrup.apk
             adb shell pm path com.rakazo.personal.fork
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.rakazo.personal.fork | tee launch.txt
+            grep -Eq '^Status: ok[[:space:]]*$' launch.txt
       - name: Attach verified APK
         env:
           GH_TOKEN: ${{ github.token }}
