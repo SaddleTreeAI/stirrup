@@ -18,6 +18,10 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      verify_build:
+        description: Recheck tester availability for an existing downloads build number
+        type: string
+        required: false
       metadata_only:
         description: Update the existing App Store name without building
         type: boolean
@@ -35,7 +39,7 @@ jobs:
   ios:
     name: Build fork iOS for TestFlight
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && !inputs.verify_build && github.ref == 'refs/heads/main') ||
       (github.event_name == 'release' && github.event.action == 'published' &&
        !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/downloads-v'))
     runs-on: ubuntu-24.04
@@ -122,3 +126,24 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           MOBILE_DISTRIBUTION_CONFIG: ${{ secrets.MOBILE_DISTRIBUTION_CONFIG }}
         run: node scripts/verify-testflight.ts "$RUNNER_TEMP/fork-build.json"
+
+
+  recheck:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/downloads/stable' && inputs.verify_build != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Recheck existing TestFlight tester availability
+        env:
+          TESTFLIGHT_BUILD: ${{ inputs.verify_build }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          MOBILE_DISTRIBUTION_CONFIG: ${{ secrets.MOBILE_DISTRIBUTION_CONFIG }}
+        run: node apps/mobile/scripts/verify-testflight.ts --check-existing

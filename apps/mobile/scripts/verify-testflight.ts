@@ -2,7 +2,16 @@ import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { appStoreCredentials } from "./app-store-name.ts";
 
-const [build] = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const [build] =
+  process.argv[2] === "--check-existing"
+    ? [
+        {
+          appBuildVersion: process.env.TESTFLIGHT_BUILD,
+          appVersion: JSON.parse(readFileSync(new URL("../app.json", import.meta.url), "utf8")).expo
+            .version,
+        },
+      ]
+    : JSON.parse(readFileSync(process.argv[2], "utf8"));
 const buildNumber = String(build.appBuildVersion);
 if (!/^\d+$/.test(buildNumber)) throw new Error("Expected a numeric iOS build number");
 for (let attempt = 0; attempt < 60; attempt++) {
@@ -36,8 +45,46 @@ for (let attempt = 0; attempt < 60; attempt++) {
         console.log(
           `TestFlight build ${buildNumber}: internal ${internalBuildState}, external ${externalBuildState}`,
         );
-        if (internalBuildState === "IN_BETA_TESTING" || externalBuildState === "IN_BETA_TESTING")
+        if (internalBuildState === "IN_BETA_TESTING" || externalBuildState === "IN_BETA_TESTING") {
+          // An internal-only build cannot verify delivery to an existing external beta.
+          if (externalBuildState !== "IN_BETA_TESTING") {
+            const external = new URLSearchParams({
+              "filter[app]": appId,
+              "filter[preReleaseVersion.platform]": "IOS",
+              "filter[expired]": "false",
+              include: "buildBetaDetail",
+              "fields[builds]": "version,buildBetaDetail",
+              "fields[buildBetaDetails]": "externalBuildState",
+              limit: "200",
+            });
+            let page: string | undefined =
+              `https://api.appstoreconnect.apple.com/v1/builds?${external}`;
+            while (page) {
+              if (new URL(page).origin !== "https://api.appstoreconnect.apple.com")
+                throw new Error("Unexpected App Store Connect pagination URL");
+              const result = await fetch(page, {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(30_000),
+              });
+              if (!result.ok)
+                throw new Error(
+                  `Could not verify the existing external beta (HTTP ${result.status})`,
+                );
+              const history = await result.json();
+              if (
+                history.included?.some(
+                  (row: { type: string; attributes: { externalBuildState?: string } }) =>
+                    row.type === "buildBetaDetails" &&
+                    row.attributes.externalBuildState === "IN_BETA_TESTING",
+                )
+              )
+                throw new Error("Existing external testers are still receiving an earlier build");
+              page = history.links?.next;
+            }
+            console.log("No active earlier iOS build is in external beta testing.");
+          }
           process.exit(0);
+        }
       }
     }
     if (
