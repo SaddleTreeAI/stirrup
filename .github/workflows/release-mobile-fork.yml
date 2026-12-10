@@ -18,6 +18,10 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      distribute_existing_groups:
+        description: Deliver the verified build to its previous external TestFlight groups
+        type: boolean
+        default: false
       verify_build:
         description: Recheck tester availability for an existing downloads build number
         type: string
@@ -139,9 +143,19 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+      - name: Read the published downloads notes
+        if: inputs.distribute_existing_groups
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          gh release view "downloads-v$version" --json isDraft,isPrerelease,body |
+            jq -er 'select(.isDraft == false and .isPrerelease == false) | .body' > "$RUNNER_TEMP/testflight-notes"
       - name: Recheck existing TestFlight tester availability
         env:
           TESTFLIGHT_BUILD: ${{ inputs.verify_build }}
+          TESTFLIGHT_DISTRIBUTE: ${{ inputs.distribute_existing_groups }}
+          TESTFLIGHT_NOTES_FILE: ${{ runner.temp }}/testflight-notes
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
