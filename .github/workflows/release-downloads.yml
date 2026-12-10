@@ -2,6 +2,12 @@ name: Publish Stirrup downloads
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      android_run_id:
+        description: Recheck the signed APK from this published downloads release run
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -67,13 +73,33 @@ jobs:
 
   android-upgrade:
     needs: android
+    if: >-
+      !cancelled() && ((github.event_name == 'release' && needs.android.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/downloads/stable'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
+      - name: Verify the signed artifact comes from the published downloads tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.android_run_id || github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          tag=$(jq -er 'select(.event=="release" and .path==".github/workflows/release-downloads.yml") | .head_branch' <<<"$run")
+          [[ "$tag" =~ ^downloads-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq 'select(.object.type=="commit") | .object.sha')
+          test "$sha" = "$(jq -er .head_sha <<<"$run")"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease) | not'
+          echo "TAG=$tag" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: stirrup-android-apk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.android_run_id || github.run_id }}
       - name: Fetch and verify the currently distributed APK
         run: |
           set -euo pipefail
@@ -82,6 +108,9 @@ jobs:
           curl -fsS "$url" -o previous.apk
           printf '%s  previous.apk\n' "$(jq -er .sha256 previous.json)" | sha256sum -c
           aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+          activity=$("$aapt" dump badging Stirrup.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")
+          [[ "$activity" =~ ^[a-zA-Z][a-zA-Z0-9_.]+$ ]]
+          echo "APK_ACTIVITY=$activity" >> "$GITHUB_ENV"
           old=$("$aapt" dump badging previous.apk | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")
           new=$("$aapt" dump badging Stirrup.apk | sed -n "s/^package: name='com.rakazo.personal.fork' versionCode='\([0-9]*\)'.*/\1/p")
           test "$new" -gt "$old"
@@ -99,12 +128,11 @@ jobs:
             adb install previous.apk
             adb install -r Stirrup.apk
             adb shell pm path com.rakazo.personal.fork
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.rakazo.personal.fork | tee launch.txt
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "com.rakazo.personal.fork/$APK_ACTIVITY" | tee launch.txt
             grep -Eq '^Status: ok[[:space:]]*$' launch.txt
       - name: Attach verified APK
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
         run: |
           mv Stirrup.apk "$APK_NAME"
           gh release upload "$TAG" "$APK_NAME" --repo "$GITHUB_REPOSITORY"
