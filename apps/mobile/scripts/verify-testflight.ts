@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { appStoreCredentials } from "./app-store-name.ts";
 
@@ -6,6 +6,7 @@ interface Build {
   id: string;
   attributes: { version: string; processingState: string; expired: boolean; uploadedDate: string };
   relationships: {
+    betaAppReviewSubmission?: { data: { id: string } | null };
     buildBetaDetail: { data: { id: string } };
     betaGroups: { data: { id: string }[]; meta?: { paging?: { total: number } } };
   };
@@ -18,6 +19,7 @@ interface Included {
     externalBuildState?: string;
     autoNotifyEnabled?: boolean;
     isInternalGroup?: boolean;
+    betaReviewState?: string;
   };
 }
 interface Builds {
@@ -138,18 +140,20 @@ async function setTestNotes(id: string, appId: string) {
     });
 }
 
-async function verified() {
+async function releaseRecorded() {
   const { appId } = appStoreCredentials();
   const query = new URLSearchParams({
     "filter[app]": appId,
     "filter[version]": buildNumber,
     "filter[preReleaseVersion.version]": build.appVersion,
     "filter[preReleaseVersion.platform]": "IOS",
-    include: "buildBetaDetail,betaGroups",
+    include: "buildBetaDetail,betaGroups,betaAppReviewSubmission",
+    "fields[betaAppReviewSubmissions]": "betaReviewState",
     "fields[buildBetaDetails]": "internalBuildState,externalBuildState,autoNotifyEnabled",
     "fields[betaGroups]": "isInternalGroup",
     "limit[betaGroups]": "50",
-    "fields[builds]": "version,uploadedDate,processingState,expired,buildBetaDetail,betaGroups",
+    "fields[builds]":
+      "version,uploadedDate,processingState,expired,buildBetaDetail,betaGroups,betaAppReviewSubmission",
   });
   const page: Builds = await request(`builds?${query}`);
   const target = page.data.find((row) => row.attributes.version === buildNumber);
@@ -172,6 +176,21 @@ async function verified() {
   const assigned = new Set(externalGroups(target, page).map((row) => row.id));
   const missing = groups.filter((row) => !assigned.has(row.id));
   if (!missing.length && externalBuildState === "IN_BETA_TESTING") return true;
+  const reviewId = target.relationships.betaAppReviewSubmission?.data?.id;
+  const review = page.included?.find(
+    (row) => row.type === "betaAppReviewSubmissions" && row.id === reviewId,
+  )?.attributes.betaReviewState;
+  if (
+    !missing.length &&
+    autoNotifyEnabled &&
+    (review === "WAITING_FOR_REVIEW" || review === "IN_REVIEW")
+  ) {
+    const message = `Apple accepted build ${buildNumber} for external TestFlight review (${review}). Existing groups will receive it after approval.`;
+    console.log(message);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + "\n");
+    return true;
+  }
   if (!publish)
     throw new Error("The existing external TestFlight audience does not yet have this build");
   if (externalBuildState === "BETA_REJECTED" || externalBuildState === "REJECTED")
@@ -205,7 +224,7 @@ async function verified() {
 
 for (let attempt = 0; attempt < 60; attempt++) {
   try {
-    if (await verified()) process.exit(0);
+    if (await releaseRecorded()) process.exit(0);
   } catch (error) {
     if (!(error instanceof TemporaryFailure)) throw error;
   }
